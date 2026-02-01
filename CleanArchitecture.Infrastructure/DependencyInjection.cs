@@ -1,10 +1,11 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Text;
-using CleanArchitecture.Domain.Entities;
+﻿using CleanArchitecture.Domain.Entities;
+using CleanArchitecture.Domain.Interfaces;
+using CleanArchitecture.Infrastructure.Repositories;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-
+using System;
+using System.Collections.Generic;
+using System.Text;
 namespace CleanArchitecture.Infrastructure
 {
     public static class DependencyInjection
@@ -16,6 +17,7 @@ namespace CleanArchitecture.Infrastructure
                 options.UseSqlServer("Server=(localdb)\\MSSQLLocalDB;Database=Customers;Trusted_Connection=true;TrustServerCertificate=true;");
             }
             );
+            services.AddScoped<ICustomerRepository, CustomerRepository>();
             return services;
         }
     }
