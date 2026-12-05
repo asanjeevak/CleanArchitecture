@@ -361,3 +361,40 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
+
+# Frontend build output and local configuration
+frontend/dist/
+**/dist/
+**/build/
+**/coverage/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+!**/.env.example
+
+# Local IDE and agent session state
+/.idea/
+/.junie/plans/
+
+# Local credentials and private key material
+**/secrets/
+**/local-secrets/
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.secret
+*.secrets
+/KeyCloak-ResetPassword
+
+# Terraform state and local variable files
+**/.terraform/
+**/*.tfstate
+**/*.tfstate.*
+**/*.tfvars
+**/crash.log
+.terraformrc
+terraform.rc

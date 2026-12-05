@@ -2,5 +2,7 @@
   <Project Path="CleanArchitecture.Application/CleanArchitecture.Application.csproj" />
   <Project Path="CleanArchitecture.Domain/CleanArchitecture.Domain.csproj" />
   <Project Path="CleanArchitecture.Infrastructure/CleanArchitecture.Infrastructure.csproj" />
+  <Project Path="CleanArchitecture.Infrastructure.PostgreSql/CleanArchitecture.Infrastructure.PostgreSql.csproj" />
   <Project Path="CleanArchitecture/CleanArchitecture.Api.csproj" />
+  <Project Path="CleanArchitecture.Tests/CleanArchitecture.Tests.csproj" />
 </Solution>

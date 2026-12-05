@@ -1,0 +1,12 @@
+<Solution>
+  <Project Path="Contracts/Microservices.Contracts.csproj" />
+  <Project Path="Identity/Microservices.Identity.csproj" />
+  <Project Path="IdentityAdminService/IdentityAdminService.csproj" />
+  <Project Path="CustomerService/CustomerService.csproj" />
+  <Project Path="CatalogService/CatalogService.csproj" />
+  <Project Path="OrderService/OrderService.csproj" />
+  <Project Path="PaymentService/PaymentService.csproj" />
+  <Project Path="NotificationService/NotificationService.csproj" />
+  <Project Path="AnalyticsService/AnalyticsService.csproj" />
+  <Project Path="Microservices.Tests/Microservices.Tests.csproj" />
+</Solution>

@@ -1,9 +1,5 @@
 ﻿using CleanArchitecture.Domain.Interfaces;
 using MediatR;
-using System;
-using System.Collections.Generic;
-using System.Text;
-
 namespace CleanArchitecture.Application.Commands
 {
     public record DeleteCustomerCommand(Guid CustomerId) : IRequest<bool>;
@@ -13,7 +9,7 @@ namespace CleanArchitecture.Application.Commands
     {
         public async Task<bool> Handle(DeleteCustomerCommand request, CancellationToken cancellationToken)
         {
-            return await customerRepository.DeleteCustomerAsync(request.CustomerId);
+            return await customerRepository.DeleteCustomerAsync(request.CustomerId, cancellationToken);
         }
     }
     

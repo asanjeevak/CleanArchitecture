@@ -1,0 +1,196 @@
+:root {
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-optical-sizing: auto;
+  color: #17283a;
+  background: #f4f6f7;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  min-width: 320px;
+  min-height: 100vh;
+  margin: 0;
+  background:
+    radial-gradient(ellipse at 12% 0%, rgba(221, 231, 240, 0.62), transparent 34rem),
+    #f4f6f7;
+}
+
+button,
+input,
+select {
+  font: inherit;
+}
+
+a {
+  color: inherit;
+}
+
+.app-shell {
+  min-height: 100vh;
+}
+
+.topbar {
+  min-height: 70px;
+  background: #14283d;
+}
+
+.topbar-inner {
+  display: flex;
+  min-height: 70px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.brand-mark {
+  color: #fff;
+  background: #d17b49;
+}
+
+.brand-mark-small {
+  width: 34px;
+  height: 34px;
+}
+
+.account-avatar {
+  width: 30px;
+  height: 30px;
+  color: #203a57;
+  background: #e4edf5;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.account-name {
+  max-width: 150px;
+}
+
+.nav-link {
+  min-height: 40px;
+  color: rgba(255, 255, 255, 0.78) !important;
+}
+
+.nav-link:hover,
+.nav-link-active {
+  color: #fff !important;
+  background-color: rgba(255, 255, 255, 0.12) !important;
+}
+
+.product-art {
+  display: flex;
+  min-height: 145px;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  overflow: hidden;
+  color: #203a57;
+  background: linear-gradient(135deg, #e8eef3, #d5e0e9);
+}
+
+.product-art::after {
+  width: 180px;
+  height: 180px;
+  position: absolute;
+  right: -72px;
+  bottom: -112px;
+  border: 1px solid rgba(32, 58, 87, 0.12);
+  border-radius: 50%;
+  content: "";
+}
+
+.product-art-1 {
+  color: #745236;
+  background: linear-gradient(135deg, #f3eadf, #e9d8c5);
+}
+
+.product-art-2 {
+  color: #466b5e;
+  background: linear-gradient(135deg, #e3eee8, #cee1d6);
+}
+
+.product-art-3 {
+  color: #6a5677;
+  background: linear-gradient(135deg, #ece7f1, #ddd3e8);
+}
+
+.product-sku {
+  position: absolute;
+  top: 12px;
+  left: 16px;
+  color: inherit;
+  font-weight: 700;
+}
+
+.welcome-card {
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 100% 0%, rgba(209, 123, 73, 0.14), transparent 18rem),
+    #fff;
+}
+
+.order-confirmation {
+  border-color: #bfdfd1;
+  background: linear-gradient(145deg, #f4fbf7, #fff);
+}
+
+.startup-error {
+  display: grid;
+  min-height: 100vh;
+  padding: 2rem;
+  place-items: center;
+}
+
+.startup-error-inner {
+  max-width: 36rem;
+  padding: 2rem;
+  border: 1px solid #e6eaed;
+  border-radius: 16px;
+  background: #fff;
+}
+
+:focus-visible {
+  outline: 3px solid #d17b49;
+  outline-offset: 3px;
+}
+
+@media (max-width: 680px) {
+  .topbar-inner {
+    min-height: 98px;
+    flex-wrap: wrap;
+    gap: 0;
+    padding-block: 0.6rem;
+  }
+
+  .main-nav {
+    order: 3;
+    width: 100%;
+    justify-content: center;
+  }
+
+  .nav-link {
+    min-width: 0;
+    padding-inline: 10px !important;
+    font-size: 0.82rem !important;
+  }
+
+  .account-name {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}

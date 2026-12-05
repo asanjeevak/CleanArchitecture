@@ -1,0 +1,108 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-dast:
+    runs-on: ubuntu-latest
+    services:
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: Y
+          MSSQL_PID: Developer
+          MSSQL_SA_PASSWORD: CI-Only_SqlServer_2026!
+        ports:
+          - 1433:1433
+        options: >-
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P 'CI-Only_SqlServer_2026!' -C -Q 'SELECT 1' || exit 1"
+          --health-interval 10s --health-timeout 5s --health-retries 15 --health-start-period 30s
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Restore
+        run: dotnet restore CleanArchitecture.slnx
+      - name: Build
+        run: dotnet build CleanArchitecture.slnx --configuration Release --no-restore
+      - name: Unit and SQL Server integration tests
+        run: dotnet test CleanArchitecture.slnx --configuration Release --no-build
+        env:
+          SQLSERVER_TEST_CONNECTION: Server=localhost,1433;Database=master;User Id=sa;Password=CI-Only_SqlServer_2026!;Encrypt=True;TrustServerCertificate=True
+      - name: NuGet vulnerability audit
+        run: dotnet list CleanArchitecture.slnx package --vulnerable --include-transitive
+      - name: Restore EF tooling
+        run: dotnet tool restore
+      - name: Apply migrations to the DAST database
+        run: dotnet tool run dotnet-ef database update --project CleanArchitecture.Infrastructure/CleanArchitecture.Infrastructure.csproj --startup-project CleanArchitecture/CleanArchitecture.Api.csproj
+        env:
+          ASPNETCORE_ENVIRONMENT: Development
+          ConnectionStrings__DefaultConnection: Server=localhost,1433;Database=CleanArchitectureDast;User Id=sa;Password=CI-Only_SqlServer_2026!;Encrypt=True;TrustServerCertificate=True
+      - name: Publish API for DAST
+        run: dotnet publish CleanArchitecture/CleanArchitecture.Api.csproj --configuration Release --no-restore --output ./publish
+      - name: Start API
+        run: |
+          nohup dotnet ./publish/CleanArchitecture.Api.dll > api.log 2>&1 &
+          for attempt in {1..30}; do
+            if curl --fail http://127.0.0.1:5000/health/ready; then exit 0; fi
+            sleep 2
+          done
+          cat api.log
+          exit 1
+        env:
+          ASPNETCORE_ENVIRONMENT: Development
+          ASPNETCORE_URLS: http://127.0.0.1:5000
+          ConnectionStrings__DefaultConnection: Server=localhost,1433;Database=CleanArchitectureDast;User Id=sa;Password=CI-Only_SqlServer_2026!;Encrypt=True;TrustServerCertificate=True
+      - name: OWASP ZAP baseline DAST
+        uses: zaproxy/action-baseline@v0.15.0
+        with:
+          target: http://127.0.0.1:5000
+          fail_action: false
+      - name: Upload DAST report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zap-baseline-report
+          path: report_html.html
+          if-no-files-found: ignore
+
+  codeql:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: csharp
+          build-mode: manual
+      - name: Restore
+        run: dotnet restore CleanArchitecture.slnx
+      - name: Build for CodeQL
+        run: dotnet build CleanArchitecture.slnx --configuration Release --no-restore
+      - uses: github/codeql-action/analyze@v4
+
+  dependency-review:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/dependency-review-action@v4
+        with:
+          fail-on-severity: moderate
+          comment-summary-in-pr: false

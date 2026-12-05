@@ -1,0 +1,228 @@
+@catalogBase = http://localhost:8081
+@orderBase = http://localhost:8082
+@analyticsBase = http://localhost:8085
+@identityAdminBase = http://localhost:8087
+@keycloakBase = http://localhost:8280
+@token = paste-a-short-lived-access-token-with-catalog.read-and-catalog.write-scopes-here
+@catalogReadRpt = paste-a-short-lived-catalog-read-rpt-here
+@catalogUpdateRpt = paste-a-short-lived-catalog-update-rpt-here
+@adminToken = paste-a-short-lived-identity-admin-token-here
+
+### TokenPermissions mode: request a catalog read RPT using the signed-in user's access token
+POST {{keycloakBase}}/realms/cleanarchitecture/protocol/openid-connect/token
+Authorization: Bearer {{token}}
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=urn:ietf:params:oauth:grant-type:uma-ticket&audience=cleanarchitecture-api&permission=catalog%2Fproducts%23read
+
+> {% client.global.set("catalogReadRpt", response.body.access_token); %}
+
+### TokenPermissions mode: request a catalog update RPT using the signed-in user's access token
+POST {{keycloakBase}}/realms/cleanarchitecture/protocol/openid-connect/token
+Authorization: Bearer {{token}}
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=urn:ietf:params:oauth:grant-type:uma-ticket&audience=cleanarchitecture-api&permission=catalog%2Fproducts%23update
+
+> {% client.global.set("catalogUpdateRpt", response.body.access_token); %}
+
+### Identity Admin: create a non-administrative realm role (example role used by the policy requests below)
+POST {{identityAdminBase}}/api/admin/roles
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "name": "catalog-sample-approver",
+  "description": "Disposable example role for catalog Authorization Services"
+}
+
+### Identity Admin: create a password-free user and assign an existing role
+POST {{identityAdminBase}}/api/admin/users
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "username": "catalog-sample-user",
+  "email": "catalog-sample-user@example.test",
+  "firstName": "Sample",
+  "lastName": "Catalog User",
+  "roles": ["catalog-sample-approver"]
+}
+
+> {% client.global.set("sampleUserId", response.body.id); %}
+
+### Identity Admin: create a constrained public OIDC client (exact local redirect URI; no secret)
+POST {{identityAdminBase}}/api/admin/clients
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "clientId": "catalog-sample-public-ui",
+  "template": "PublicPkce",
+  "redirectUris": ["http://localhost:5174/"]
+}
+
+### Identity Admin: confidential client request (succeeds only when a server-side secret manager is configured)
+POST {{identityAdminBase}}/api/admin/clients
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "clientId": "catalog-sample-worker",
+  "template": "ConfidentialService",
+  "redirectUris": []
+}
+
+### Identity Admin: create a fine-grained scope
+POST {{identityAdminBase}}/api/admin/authorization/scopes
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "name": "inspect"
+}
+
+### Identity Admin: create a resource with relative URIs and named scopes
+### This example creates configuration only; a business route must enforce this exact resource/scope before it changes access.
+POST {{identityAdminBase}}/api/admin/authorization/resources
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "name": "catalog/sample-products",
+  "displayName": "Sample catalog products",
+  "type": "urn:cleanarchitecture:resources:catalog-sample-products",
+  "uris": ["/api/catalog/sample-products"],
+  "scopes": ["inspect"]
+}
+
+> {% client.global.set("sampleResourceId", response.body.id); %}
+
+### Identity Admin: create a role policy for the sample role
+POST {{identityAdminBase}}/api/admin/authorization/policies/roles
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "name": "catalog-sample-approver-policy",
+  "roleName": "catalog-sample-approver"
+}
+
+### Read policy list and capture the ID needed by the permission request
+GET {{identityAdminBase}}/api/admin/authorization/policies
+Authorization: Bearer {{adminToken}}
+Accept: application/json
+
+> {% client.global.set("samplePolicyId", response.body.find(policy => policy.name === "catalog-sample-approver-policy").id); %}
+
+### Identity Admin: bind the sample resource scope to its role policy
+POST {{identityAdminBase}}/api/admin/authorization/permissions/scopes
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "name": "catalog-sample-inspect-permission",
+  "resourceId": "{{sampleResourceId}}",
+  "scopeName": "inspect",
+  "policyIds": ["{{samplePolicyId}}"]
+}
+
+### Inspect the bootstrap-seeded default catalog Authorization Services model
+### The bootstrap creates catalog/products, read/update scopes, role policies, and permissions through Admin REST.
+GET {{identityAdminBase}}/api/admin/authorization/resources
+Authorization: Bearer {{adminToken}}
+Accept: application/json
+
+### Create a customer profile with explicit notification consent
+POST http://localhost:8086/api/customers
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "name": "Ada Lovelace",
+  "email": "ada@example.test",
+  "phone": "+15550100",
+  "emailNotificationsConsented": true,
+  "smsNotificationsConsented": false
+}
+
+> {% client.global.set("customerId", response.body.id); %}
+
+### Create a flexible catalog document (attributes are module-owned JSON fields)
+POST {{catalogBase}}/api/catalog/products
+Authorization: Bearer {{catalogUpdateRpt}}
+Content-Type: application/json
+
+{
+  "sku": "BAG-001",
+  "name": "Travel bag",
+  "priceMinor": 1299,
+  "currencyCode": "INR",
+  "attributes": {
+    "category": "travel",
+    "color": "navy",
+    "material": "recycled nylon"
+  }
+}
+
+> {% client.global.set("productId", response.body.id); client.global.set("catalogVersion", response.body.version); %}
+
+### Check the document-backed catalog read
+GET {{catalogBase}}/api/catalog/products/{{productId}}
+Authorization: Bearer {{catalogReadRpt}}
+Accept: application/json
+
+### Initialize relational inventory (store operator permission required)
+PUT {{orderBase}}/api/inventory/{{productId}}?availableQuantity=5
+Authorization: Bearer {{token}}
+
+### Place an order (Idempotency-Key is required; quote version prevents stale-price checkout)
+POST {{orderBase}}/api/orders
+Authorization: Bearer {{token}}
+Idempotency-Key: local-order-attempt-0001
+Content-Type: application/json
+
+{
+  "customerId": "{{customerId}}",
+  "recipientEmail": "buyer@example.test",
+  "recipientPhone": "+15550100",
+  "emailNotificationsConsented": true,
+  "smsNotificationsConsented": false,
+  "items": [
+    { "productId": "{{productId}}", "quantity": 1, "catalogVersion": {{catalogVersion}} }
+  ]
+}
+
+> {% client.global.set("orderId", response.body.id); %}
+
+### Create hosted checkout; amount is server-derived, not supplied by the browser
+POST {{orderBase}}/api/orders/{{orderId}}/payment-session
+Authorization: Bearer {{token}}
+Idempotency-Key: local-payment-attempt-0001
+Content-Type: application/json
+
+{
+  "gateway": "Demo",
+  "method": "Upi"
+}
+
+> {% client.global.set("paymentId", response.body.id); client.global.set("checkoutUrl", response.body.checkoutUrl); %}
+
+### Open the local demo payment page in a browser to simulate provider completion
+GET {{checkoutUrl}}
+
+### Payment status is authoritative from the provider webhook/demo completion, not the return URL
+GET {{orderBase}}/api/orders/{{orderId}}/payment
+Authorization: Bearer {{token}}
+Accept: application/json
+
+### Analytics is a rebuildable Mongo read projection, not the order source of truth
+GET {{analyticsBase}}/api/analytics/daily-order-value
+Authorization: Bearer {{token}}
+Accept: application/json
+
+### RemoteDecision mode: use the original access token; the API makes a fresh UMA decision for each request
+### Set CATALOG_AUTHORIZATION_MODE=RemoteDecision, restart CatalogService, then use the usual API request with {{token}}.
+GET {{catalogBase}}/api/catalog/products
+Authorization: Bearer {{token}}
+Accept: application/json

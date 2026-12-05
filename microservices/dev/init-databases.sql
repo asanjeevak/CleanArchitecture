@@ -1,0 +1,3 @@
+CREATE DATABASE ca_microservices_payment;
+CREATE DATABASE ca_microservices_notification;
+CREATE DATABASE ca_microservices_customer;

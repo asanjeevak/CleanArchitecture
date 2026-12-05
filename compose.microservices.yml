@@ -1,0 +1,278 @@
+name: cleanarchitecture-microservices
+
+x-oidc: &oidc
+  ASPNETCORE_ENVIRONMENT: Development
+  ASPNETCORE_HTTP_PORTS: "8080"
+  Authentication__Authority: http://localhost:${KEYCLOAK_HOST_PORT:-8280}/realms/cleanarchitecture
+  Authentication__MetadataAddress: http://keycloak:8080/realms/cleanarchitecture/.well-known/openid-configuration
+  Authentication__Audience: cleanarchitecture-api
+  Authentication__Scopes: openid customers.read customers.write catalog.read catalog.write orders.read orders.write
+  Authentication__AllowInsecureMetadata: "true"
+
+x-postgres: &postgres
+  image: postgres:17-alpine
+  environment:
+    POSTGRES_USER: microservices
+    POSTGRES_PASSWORD: ${MICROSERVICES_POSTGRES_PASSWORD:?Set a local-only MICROSERVICES_POSTGRES_PASSWORD}
+    POSTGRES_DB: ca_microservices_order
+  ports:
+    - "127.0.0.1:5433:5432"
+  volumes:
+    - microservices_postgres:/var/lib/postgresql/data
+    - ./microservices/dev/init-databases.sql:/docker-entrypoint-initdb.d/10-create-service-databases.sql:ro
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -U microservices -d ca_microservices_order"]
+    interval: 5s
+    timeout: 5s
+    retries: 20
+
+x-service: &service
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  read_only: true
+  tmpfs:
+    - /tmp
+  networks:
+    - default
+    - identity
+
+services:
+  mongo:
+    image: mongo:8.0
+    command: ["mongod", "--bind_ip_all"]
+    ports:
+      - "127.0.0.1:27018:27017"
+    volumes:
+      - microservices_mongo:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  postgres:
+    <<: *postgres
+
+  rabbitmq:
+    image: rabbitmq:4.1-management
+    environment:
+      RABBITMQ_DEFAULT_USER: microservices
+      RABBITMQ_DEFAULT_PASS: ${MICROSERVICES_RABBITMQ_PASSWORD:?Set local-only MICROSERVICES_RABBITMQ_PASSWORD}
+    ports:
+      - "127.0.0.1:5673:5672"
+      - "127.0.0.1:15673:15672"
+    volumes:
+      - microservices_rabbitmq:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+
+  catalogservice:
+    <<: *service
+    build:
+      context: .
+      dockerfile: microservices/Dockerfile
+      args:
+        SERVICE_PROJECT: CatalogService/CatalogService.csproj
+        SERVICE_DLL: CatalogService.dll
+    ports:
+      - "127.0.0.1:8081:8080"
+    environment:
+      <<: *oidc
+      Mongo__ConnectionString: mongodb://mongo:27017
+      Mongo__Database: ca_microservices_catalog
+      Authorization__EnforcementMode: ${CATALOG_AUTHORIZATION_MODE:-TokenPermissions}
+      Authorization__Audience: cleanarchitecture-api
+      Authorization__TokenEndpoint: http://keycloak:8080/realms/cleanarchitecture/protocol/openid-connect/token
+      Authorization__RemoteDecisionConcurrencyLimit: "64"
+      ServiceAuth__CatalogQuoteSecret: ${MICROSERVICES_HMAC_KEY:?Set a local-only HMAC key with at least 32 characters}
+    depends_on:
+      mongo:
+        condition: service_healthy
+
+  customerservice:
+    <<: *service
+    build:
+      context: .
+      dockerfile: microservices/Dockerfile
+      args:
+        SERVICE_PROJECT: CustomerService/CustomerService.csproj
+        SERVICE_DLL: CustomerService.dll
+    ports:
+      - "127.0.0.1:8086:8080"
+    environment:
+      <<: *oidc
+      ConnectionStrings__Customers: Host=postgres;Port=5432;Database=ca_microservices_customer;Username=microservices;Password=${MICROSERVICES_POSTGRES_PASSWORD:?Set a local-only MICROSERVICES_POSTGRES_PASSWORD};SSL Mode=Disable;GSS Encryption Mode=Disable
+      Database__MigrateOnStartup: "true"
+      ServiceAuth__OrderServiceKey: ${MICROSERVICES_HMAC_KEY:?Set a local-only HMAC key with at least 32 characters}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  identityadminservice:
+    <<: *service
+    build:
+      context: .
+      dockerfile: microservices/Dockerfile
+      args:
+        SERVICE_PROJECT: IdentityAdminService/IdentityAdminService.csproj
+        SERVICE_DLL: IdentityAdminService.dll
+    ports:
+      - "127.0.0.1:${IDENTITY_ADMIN_HOST_PORT:-8087}:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_HTTP_PORTS: "8080"
+      Authentication__Authority: http://localhost:${KEYCLOAK_HOST_PORT:-8280}/realms/cleanarchitecture
+      Authentication__MetadataAddress: http://keycloak:8080/realms/cleanarchitecture/.well-known/openid-configuration
+      Authentication__Audience: cleanarchitecture-admin-api
+      Authentication__AllowInsecureMetadata: "true"
+      Keycloak__BaseAddress: http://keycloak:8080/
+      Keycloak__Realm: cleanarchitecture
+      Keycloak__ProvisionerClientId: cleanarchitecture-provisioner
+      Keycloak__ProvisionerClientSecret: ${KEYCLOAK_PROVISIONER_CLIENT_SECRET:?Set local-only KEYCLOAK_PROVISIONER_CLIENT_SECRET}
+      Keycloak__AuthorizationClientId: cleanarchitecture-api
+      SecretStore__Provider: None
+    healthcheck:
+      test: ["CMD", "dotnet", "IdentityAdminService.dll", "--healthcheck"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  identityadminportal:
+    build:
+      context: ./identity-admin-portal
+      dockerfile: Dockerfile
+      args:
+        VITE_KEYCLOAK_AUTHORITY: http://localhost:${KEYCLOAK_HOST_PORT:-8280}/realms/cleanarchitecture
+        VITE_ADMIN_API_URL: http://localhost:${IDENTITY_ADMIN_HOST_PORT:-8087}
+        VITE_OIDC_CLIENT_ID: cleanarchitecture-admin-ui
+    ports:
+      - "127.0.0.1:5174:8080"
+    depends_on:
+      identityadminservice:
+        condition: service_healthy
+
+  orderservice:
+    <<: *service
+    build:
+      context: .
+      dockerfile: microservices/Dockerfile
+      args:
+        SERVICE_PROJECT: OrderService/OrderService.csproj
+        SERVICE_DLL: OrderService.dll
+    ports:
+      - "127.0.0.1:8082:8080"
+    environment:
+      <<: *oidc
+      ConnectionStrings__Orders: Host=postgres;Port=5432;Database=ca_microservices_order;Username=microservices;Password=${MICROSERVICES_POSTGRES_PASSWORD:?Set a local-only MICROSERVICES_POSTGRES_PASSWORD};SSL Mode=Disable;GSS Encryption Mode=Disable
+      Database__MigrateOnStartup: "true"
+      Customers__BaseUrl: http://customerservice:8080
+      ServiceAuth__CustomerServiceKey: ${MICROSERVICES_HMAC_KEY:?Set a local-only HMAC key with at least 32 characters}
+      Catalog__BaseUrl: http://catalogservice:8080
+      ServiceAuth__CatalogQuoteSecret: ${MICROSERVICES_HMAC_KEY:?Set a local-only HMAC key with at least 32 characters}
+      ServiceAuth__PaymentServiceKey: ${MICROSERVICES_HMAC_KEY:?Set a local-only HMAC key with at least 32 characters}
+      Payments__BaseUrl: http://paymentservice:8080
+      Payments__SuccessUrl: http://localhost:8082/payment-return?orderId={orderId}&paymentId={paymentId}
+      Payments__CancelUrl: http://localhost:8082/payment-return?orderId={orderId}&paymentId={paymentId}
+      RabbitMQ__ConnectionString: amqp://microservices:${MICROSERVICES_RABBITMQ_PASSWORD_URIENCODED:?Set URL-encoded MICROSERVICES_RABBITMQ_PASSWORD_URIENCODED}@rabbitmq:5672
+    depends_on:
+      postgres:
+        condition: service_healthy
+      catalogservice:
+        condition: service_started
+      customerservice:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+
+  paymentservice:
+    <<: *service
+    build:
+      context: .
+      dockerfile: microservices/Dockerfile
+      args:
+        SERVICE_PROJECT: PaymentService/PaymentService.csproj
+        SERVICE_DLL: PaymentService.dll
+    ports:
+      - "127.0.0.1:8083:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_HTTP_PORTS: "8080"
+      ConnectionStrings__Payments: Host=postgres;Port=5432;Database=ca_microservices_payment;Username=microservices;Password=${MICROSERVICES_POSTGRES_PASSWORD:?Set a local-only MICROSERVICES_POSTGRES_PASSWORD};SSL Mode=Disable;GSS Encryption Mode=Disable
+      Database__MigrateOnStartup: "true"
+      ServiceAuth__OrderServiceKey: ${MICROSERVICES_HMAC_KEY:?Set a local-only HMAC key with at least 32 characters}
+      RabbitMQ__ConnectionString: amqp://microservices:${MICROSERVICES_RABBITMQ_PASSWORD_URIENCODED:?Set URL-encoded MICROSERVICES_RABBITMQ_PASSWORD_URIENCODED}@rabbitmq:5672
+      Payments__EnableDemo: "true"
+      Payments__DemoBaseUrl: http://localhost:8083
+      Payments__AllowedReturnOrigins: http://localhost:8082
+      Payments__Stripe__EnableUpi: "false"
+      Payments__Stripe__SecretKey: ${STRIPE_TEST_SECRET_KEY:-}
+      Payments__Stripe__WebhookSecret: ${STRIPE_TEST_WEBHOOK_SECRET:-}
+      Payments__Razorpay__KeyId: ${RAZORPAY_TEST_KEY_ID:-}
+      Payments__Razorpay__KeySecret: ${RAZORPAY_TEST_KEY_SECRET:-}
+      Payments__Razorpay__WebhookSecret: ${RAZORPAY_TEST_WEBHOOK_SECRET:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  notificationservice:
+    <<: *service
+    build:
+      context: .
+      dockerfile: microservices/Dockerfile
+      args:
+        SERVICE_PROJECT: NotificationService/NotificationService.csproj
+        SERVICE_DLL: NotificationService.dll
+    ports:
+      - "127.0.0.1:8084:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_HTTP_PORTS: "8080"
+      ConnectionStrings__Notifications: Host=postgres;Port=5432;Database=ca_microservices_notification;Username=microservices;Password=${MICROSERVICES_POSTGRES_PASSWORD:?Set a local-only MICROSERVICES_POSTGRES_PASSWORD};SSL Mode=Disable;GSS Encryption Mode=Disable
+      Database__MigrateOnStartup: "true"
+      RabbitMQ__ConnectionString: amqp://microservices:${MICROSERVICES_RABBITMQ_PASSWORD_URIENCODED:?Set URL-encoded MICROSERVICES_RABBITMQ_PASSWORD_URIENCODED}@rabbitmq:5672
+      Notification__Provider: Console
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  analyticsservice:
+    <<: *service
+    build:
+      context: .
+      dockerfile: microservices/Dockerfile
+      args:
+        SERVICE_PROJECT: AnalyticsService/AnalyticsService.csproj
+        SERVICE_DLL: AnalyticsService.dll
+    ports:
+      - "127.0.0.1:8085:8080"
+    environment:
+      <<: *oidc
+      Mongo__ConnectionString: mongodb://mongo:27017
+      Mongo__Database: ca_microservices_analytics
+      RabbitMQ__ConnectionString: amqp://microservices:${MICROSERVICES_RABBITMQ_PASSWORD_URIENCODED:?Set URL-encoded MICROSERVICES_RABBITMQ_PASSWORD_URIENCODED}@rabbitmq:5672
+    depends_on:
+      mongo:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+volumes:
+  microservices_postgres:
+    name: cleanarchitecture-microservices-postgres-sample-v8
+  microservices_mongo:
+  microservices_rabbitmq:
+
+networks:
+  identity:
+    external: true
+    name: cleanarchitecture-identity

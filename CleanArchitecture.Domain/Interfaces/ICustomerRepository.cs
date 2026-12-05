@@ -7,10 +7,10 @@ namespace CleanArchitecture.Domain.Interfaces
 {
     public interface ICustomerRepository
     {
-        Task<IEnumerable<CustomerEntity>> GetCustomers();
-        Task<CustomerEntity> GetCustomerByIdAsync(Guid id);
-        Task<CustomerEntity> AddCustomerByIdAsync(CustomerEntity entity);
-        Task<CustomerEntity> UpdateCustomerByAsync(Guid customerId, CustomerEntity entity);
-        Task<bool> DeleteCustomerAsync(Guid customerId);
+        Task<IReadOnlyList<CustomerEntity>> GetCustomersAsync(CancellationToken cancellationToken);
+        Task<CustomerEntity?> GetCustomerByIdAsync(Guid id, CancellationToken cancellationToken);
+        Task<CustomerEntity> AddCustomerAsync(CustomerEntity entity, CancellationToken cancellationToken);
+        Task<CustomerEntity?> UpdateCustomerAsync(Guid customerId, CustomerEntity entity, CancellationToken cancellationToken);
+        Task<bool> DeleteCustomerAsync(Guid customerId, CancellationToken cancellationToken);
     }
 }

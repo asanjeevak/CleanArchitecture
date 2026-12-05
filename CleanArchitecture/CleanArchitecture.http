@@ -1,5 +1,95 @@
-@CleanArchitecture_HostAddress = http://localhost:5067
+@baseUrl = http://localhost:8080
+@token = paste-a-short-lived-local-keycloak-access-token-here
 
-
+### Liveness and readiness do not require authentication
+GET {{baseUrl}}/health/live
+Accept: application/json
 
 ###
+GET {{baseUrl}}/health/ready
+Accept: application/json
+
+### Public OIDC runtime configuration (contains no secrets)
+GET {{baseUrl}}/app-config.json
+Accept: application/json
+
+### Create a customer
+POST {{baseUrl}}/api/customers
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "name": "Ada Lovelace",
+  "email": "ada@example.test",
+  "phone": "+1 555 0100"
+}
+
+> {% client.global.set("customerId", response.body.id); %}
+
+### List customers
+GET {{baseUrl}}/api/customers
+Authorization: Bearer {{token}}
+Accept: application/json
+
+### Create a catalog product
+POST {{baseUrl}}/api/products
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "sku": "KB-HTTP-001",
+  "name": "Mechanical keyboard",
+  "unitPrice": 12.50,
+  "availableQuantity": 3
+}
+
+> {% client.global.set("productId", response.body.id); %}
+
+### Read product and current stock
+GET {{baseUrl}}/api/products/{{productId}}
+Authorization: Bearer {{token}}
+Accept: application/json
+
+### Place an order (server calculates total and reserves stock atomically)
+POST {{baseUrl}}/api/orders
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "customerId": "{{customerId}}",
+  "items": [
+    { "productId": "{{productId}}", "quantity": 2 }
+  ]
+}
+
+> {% client.global.set("orderId", response.body.id); %}
+
+### Read order price snapshots and status
+GET {{baseUrl}}/api/orders/{{orderId}}
+Authorization: Bearer {{token}}
+Accept: application/json
+
+### Cancel once (204) and verify stock restoration
+POST {{baseUrl}}/api/orders/{{orderId}}/cancel
+Authorization: Bearer {{token}}
+
+### Repeated cancellation returns 409 and must not restore stock again
+POST {{baseUrl}}/api/orders/{{orderId}}/cancel
+Authorization: Bearer {{token}}
+
+### Validation failure returns ProblemDetails (400)
+POST {{baseUrl}}/api/orders
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "customerId": "{{customerId}}",
+  "items": [
+    { "productId": "{{productId}}", "quantity": 0 }
+  ]
+}
+
+### Missing order returns 404
+GET {{baseUrl}}/api/orders/00000000-0000-0000-0000-000000000001
+Authorization: Bearer {{token}}
+Accept: application/json
